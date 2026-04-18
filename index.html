@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fruit Catcher</title>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #2c3e50; /* Dark blue background */
+            font-family: 'Arial', sans-serif;
+            color: white;
+            overflow: hidden;
+        }
+        #game-container {
+            width: 600px;
+            height: 400px;
+            background-color: #34495e; /* Slightly lighter background for the game area */
+            border: 5px solid #2980b9;
+            position: relative;
+            overflow: hidden;
+            cursor: none; /* Hide default cursor */
+        }
+        #catcher {
+            position: absolute;
+            bottom: 0;
+            width: 100px;
+            height: 15px;
+            background-color: #e74c3c; /* Red catcher */
+            border-radius: 5px;
+            transition: transform 0.05s linear;
+            z-index: 10;
+        }
+        .falling-item {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background-color: #f1c40f; /* Default falling color */
+            text-align: center;
+            line-height: 40px;
+            font-size: 12px;
+            cursor: default;
+            user-select: none;
+        }
+        #score-board {
+            margin-bottom: 10px;
+            font-size: 24px;
+            padding: 10px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 10px;
+        }
+        #game-over {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            z-index: 20;
+        }
+        #game-over button {
+            padding: 10px 20px;
+            margin-top: 20px;
+            font-size: 18px;
+            cursor: pointer;
+            background-color: #27ae60;
+            border: none;
+            color: white;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="score-board">Score: <span id="score">0</span> | Lives: <span id="lives">3</span></div>
+    <div id="game-container">
+        <div id="catcher"></div>
+        <div id="game-over">
+            <h1>Game Over!</h1>
+            <p>Your final score is: <span id="final-score">0</span></p>
+            <button onclick="initGame()">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const container = document.getElementById('game-container');
+        const catcher = document.getElementById('catcher');
+        const scoreDisplay = document.getElementById('score');
+        const livesDisplay = document.getElementById('lives');
+        const gameOverScreen = document.getElementById('game-over');
+
+        // Game State Variables
+        let score = 0;
+        let lives = 3;
+        let gameLoop;
+        let itemInterval;
+        const GAME_WIDTH = 600;
+        const GAME_HEIGHT = 400;
+        const CATCHER_WIDTH = 100;
+        const CATCHER_HEIGHT = 15;
+        let isGameOver = false;
+
+        // --- Initialization and Input Handling ---
+
+        // Function to set the catcher position based on mouse
+        function trackMouse(e) {
+            if (isGameOver) return;
+
+            const containerRect = container.getBoundingClientRect();
+            let newX = e.clientX - containerRect.left - (catcher.offsetWidth / 2);
+            
+            // Clamp the position within the container bounds
+            if (newX < 0) newX = 0;
+            if (newX > GAME_WIDTH - catcher.offsetWidth) newX = GAME_WIDTH - catcher.offsetWidth;
+            
+            // Update CSS position (using transform for smoother rendering)
+            catcher.style.transform = `translateX(${newX}px)`;
+        }
+
+        // Function to create a falling item (fruit)
+        function createFallingItem() {
+            if (isGameOver) return;
+
+            const item = document.createElement('div');
+            item.classList.add('falling-item');
+            
+            // Random initial position (X)
+            let startX = Math.random() * (GAME_WIDTH - 40);
+            item.style.left = `${startX}px`;
+            item.style.top = '-40px'; // Start above the visible area
+            
+            // Randomize appearance (visual interest)
+            const colors = ['#e67e22', '#2ecc71', '#9b59b6', '#3498db'];
+            const randomColor = colors[Math.floor(Math.random() * colors.length)];
+            item.style.backgroundColor = randomColor;
+            
+            // Randomly assign a type/value (e.g., good or bad)
+            const itemType = Math.random() < 0.8 ? 'apple' : 'bomb';
+            item.innerHTML = itemType === 'apple' ? '🍎' : '💣';
+            item.dataset.type = itemType;
+
+            container.appendChild(item);
+        }
+
+        // Game Loop Logic
+        function gameLoopUpdate() {
+            if (isGameOver) {
+                clearInterval(gameLoop);
+                return;
+            }
+
+            const fallingItems = container.querySelectorAll('.falling-item');
+            const catcherRect = catcher.getBoundingClientRect();
+            
+            // Since transform is used for movement, we must calculate the offset based on the current visible position
+            const catcherX = parseFloat(catcher.style.transform.match(/translateX\(([^)]+)/)?.[1] || '0');
+            const catcherBottom = 15; // Matches CSS height
+
+            fallingItems.forEach(item => {
+                let currentTop = parseFloat(item.style.top) || 0;
+                let currentLeft = parseFloat(item.style.left) || 0;
+
+                // Move the item down (Gravity)
+                let newTop = currentTop + 5;
+                item.style.top = `${newTop}px`;
+
+                // Collision Detection
+                const itemBottom = newTop + 40;
+                const itemRight = currentLeft + 40;
+                const itemLeft = currentLeft;
+
+                const isCollidingY = itemBottom >= catcherBottom && itemBottom <= itemBottom + 5;
+                const isCollidingX = itemLeft <= (catcherX + 10) && itemRight >= (catcherX + 10);
+
+                if (isCollidingY && isCollidingX) {
+                    // COLLISION DETECTED
+                    const type = item.dataset.type;
+                    
+                    if (type === 'apple') {
+                        score += 10;
+                        scoreDisplay.textContent = score;
+                        item.remove();
+                    } else if (type === 'bomb') {
+                        lives -= 1;
+                        livesDisplay.textContent = lives;
+                        item.remove();
+                        if (lives <= 0) {
+                            endGame();
+                        }
+                    }
+                }
+
+                // Miss Detection (Item falls past the catcher)
+                if (newTop > GAME_HEIGHT) {
+                    item.remove();
+                    const type = item.dataset.type;
+                    if (type === 'apple') {
+                        score = Math.max(0, score - 5);
+                        scoreDisplay.textContent = score;
+                    } else if (type === 'bomb') {
+                        lives -= 1;
+                        livesDisplay.textContent = lives;
+                        if (lives <= 0) {
+                            endGame();
+                        }
+                    }
+                }
+            });
+
+            // Re-run the loop next frame
+            gameLoop = requestAnimationFrame(gameLoopUpdate);
+        }
+
+        // Game State Management
+        function endGame() {
+            if (isGameOver) return; // Prevent double calls
+            isGameOver = true;
+            cancelAnimationFrame(gameLoop);
+            clearInterval(itemInterval);
+            
+            document.getElementById('final-score').textContent = score;
+            gameOverScreen.style.display = 'flex';
+        }
+
+        function initGame() {
+            // Reset state
+            score = 0;
+            lives = 3;
+            isGameOver = false;
+            scoreDisplay.textContent = score;
+            livesDisplay.textContent = lives;
+            gameOverScreen.style.display = 'none';
+
+            // Clear old items
+            container.querySelectorAll('.falling-item').forEach(item => item.remove());
+
+            // Reset catcher position
+            catcher.style.transform = 'translateX(0px)';
+
+            // Start the loop
+            gameLoop = requestAnimationFrame(gameLoopUpdate);
+            // Spawn items every 1 to 1.5 seconds
+            itemInterval = setInterval(createFallingItem, 1000 + Math.random() * 500);
+        }
+
+        // Start the game when the script loads
+        initGame();
+
+    </script>
+</body>
+</html>
